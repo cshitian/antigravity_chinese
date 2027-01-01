@@ -9,14 +9,41 @@ import argparse
 # ★★★ 用户配置区域 ★★★
 ANTIGRAVITY_AN_ZHUANG_LU_JING = r"D:\Antigravity"
 
-# 统一目标路径
+# 统一目标路径（相对于 resources/app）
 TARGET_FILES = [
-    r"resources\app\out\vs\code\electron-browser\workbench\workbench-jetski-agent.html",
-    r"resources\app\out\vs\code\electron-browser\workbench\workbench.html"
+    os.path.join("out", "vs", "code", "electron-browser", "workbench", "workbench-jetski-agent.html"),
+    os.path.join("out", "vs", "code", "electron-browser", "workbench", "workbench.html"),
 ]
 
-PRODUCT_JSON_PATH = os.path.join(ANTIGRAVITY_AN_ZHUANG_LU_JING, r"resources\app\product.json")
-HAN_HUA_JS_PATH = os.path.join(ANTIGRAVITY_AN_ZHUANG_LU_JING, r"resources\app\out\ag_agent_hanhua.js")
+
+def resolve_app_dir(install_dir):
+    """解析 Antigravity 的 resources/app 目录，兼容应用根目录、macOS .app 与直接传入 resources/app。"""
+    base = os.path.abspath(os.path.expanduser(install_dir))
+    candidates = [
+        base,
+        os.path.join(base, "resources", "app"),
+        os.path.join(base, "Contents", "Resources", "app"),
+    ]
+    for candidate in candidates:
+        if os.path.isfile(os.path.join(candidate, "product.json")) or os.path.isdir(
+            os.path.join(candidate, "out", "vs", "code", "electron-browser", "workbench")
+        ):
+            return candidate
+    return os.path.join(base, "resources", "app")
+
+
+APP_DIR = resolve_app_dir(ANTIGRAVITY_AN_ZHUANG_LU_JING)
+PRODUCT_JSON_PATH = os.path.join(APP_DIR, "product.json")
+HAN_HUA_JS_PATH = os.path.join(APP_DIR, "out", "ag_agent_hanhua.js")
+
+
+def configure_paths(install_dir):
+    """按指定安装目录更新全局路径变量。"""
+    global ANTIGRAVITY_AN_ZHUANG_LU_JING, APP_DIR, PRODUCT_JSON_PATH, HAN_HUA_JS_PATH
+    ANTIGRAVITY_AN_ZHUANG_LU_JING = install_dir
+    APP_DIR = resolve_app_dir(install_dir)
+    PRODUCT_JSON_PATH = os.path.join(APP_DIR, "product.json")
+    HAN_HUA_JS_PATH = os.path.join(APP_DIR, "out", "ag_agent_hanhua.js")
 
 def normalize_text(text):
     import re
@@ -185,7 +212,7 @@ def generate_js():
         f.write(final_js)
 
 def inject_html(html_rel_path):
-    abs_path = os.path.join(ANTIGRAVITY_AN_ZHUANG_LU_JING, html_rel_path)
+    abs_path = os.path.join(APP_DIR, html_rel_path)
     if not os.path.exists(abs_path): return False
     
     with open(abs_path, 'r', encoding='utf-8') as f:
@@ -212,9 +239,9 @@ def update_checksums():
         data = json.load(f)
     
     for rel_path in TARGET_FILES:
-        abs_path = os.path.join(ANTIGRAVITY_AN_ZHUANG_LU_JING, rel_path)
+        abs_path = os.path.join(APP_DIR, rel_path)
         if os.path.exists(abs_path):
-            key = rel_path.replace("\\", "/").replace("resources/app/out/", "")
+            key = rel_path.replace("\\", "/").removeprefix("out/")
             sha256_hash = hashlib.sha256()
             with open(abs_path, "rb") as f:
                 for byte_block in iter(lambda: f.read(4096), b""):
@@ -226,7 +253,7 @@ def update_checksums():
 
 def backup_files():
     for rel_path in TARGET_FILES:
-        abs_path = os.path.join(ANTIGRAVITY_AN_ZHUANG_LU_JING, rel_path)
+        abs_path = os.path.join(APP_DIR, rel_path)
         bak_path = abs_path + ".bak"
         if os.path.exists(abs_path) and not os.path.exists(bak_path):
             shutil.copy2(abs_path, bak_path)
@@ -236,7 +263,7 @@ def restore_files():
     print("====== 正在恢复 Antigravity 官方原版 ======")
     changed = False
     for rel_path in TARGET_FILES:
-        abs_path = os.path.join(ANTIGRAVITY_AN_ZHUANG_LU_JING, rel_path)
+        abs_path = os.path.join(APP_DIR, rel_path)
         bak_path = abs_path + ".bak"
         if os.path.exists(bak_path):
             shutil.copy2(bak_path, abs_path)
@@ -257,7 +284,16 @@ def restore_files():
 def main():
     parser = argparse.ArgumentParser(description="Antigravity 汉化工具")
     parser.add_argument("--huifu", action="store_true", help="恢复官方原版")
+    parser.add_argument(
+        "--install-dir",
+        dest="install_dir",
+        default=None,
+        help="手动指定 Antigravity 安装目录或 resources/app 目录",
+    )
     args = parser.parse_args()
+
+    if args.install_dir:
+        configure_paths(args.install_dir)
 
     if args.huifu:
         restore_files()
